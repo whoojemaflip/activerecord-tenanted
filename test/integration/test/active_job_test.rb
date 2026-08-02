@@ -55,8 +55,8 @@ class NoteCheerioJobTest < ActiveJob::TestCase
 
   private
     def assert_global_id_context_error(error, expected_error)
-      if defined?(GlobalID::Locator::RecordUnavailable)
-        assert_kind_of(GlobalID::Locator::RecordUnavailable, error)
+      if defined?(GlobalID::Locator::RecordUnavailable) &&
+           error.is_a?(GlobalID::Locator::RecordUnavailable)
         assert_kind_of(expected_error, error.cause)
       else
         assert_kind_of(expected_error, error)

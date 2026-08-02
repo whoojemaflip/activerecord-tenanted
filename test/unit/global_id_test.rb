@@ -77,6 +77,19 @@ describe ActiveRecord::Tenanted::GlobalId::Locator do
           assert_equal(original_user, user)
         end
       end
+
+      test "loads multiple records" do
+        TenantedApplicationRecord.create_tenant("foo") do
+          original_users = [
+            User.create!(email: "user1@example.org"),
+            User.create!(email: "user2@example.org"),
+          ]
+
+          users = ActiveRecord::Tenanted::GlobalId::Locator.new.locate_many(original_users.map(&:to_global_id))
+
+          assert_equal(original_users, users)
+        end
+      end
     end
 
     describe "in wrong tenanted context" do

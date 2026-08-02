@@ -6,6 +6,16 @@ module ActiveRecord
       # TODO: I think this is needed because there was no followup to rails/rails#46270.
       # See rails/rails@901828f2 from that PR for background.
       module DatabaseTasks
+        # Rails edge's SQLite purge task first calls ActiveRecord::Base.connection.
+        # With a tenanted primary configuration, that is an untenanted template and
+        # cannot connect. Temporarily switch to the task's concrete configuration.
+        def purge(configuration)
+          db_config = resolve_configuration(configuration)
+          return unless db_config.database_tasks?
+
+          with_temporary_pool(db_config) { super }
+        end
+
         private
           def with_temporary_pool(db_config, clobber: false)
             original_db_config = begin
@@ -24,8 +34,6 @@ module ActiveRecord
           end
       end
 
-      # TODO: This monkey patch shouldn't be necessary after 8.1 lands and the need for a
-      # connection is removed. For details see https://github.com/rails/rails/pull/54348
       module Attributes
         extend ActiveSupport::Concern
 
@@ -42,6 +50,18 @@ module ActiveRecord
               apply_pending_attribute_modifications(attribute_set)
               attribute_set
             end
+          end
+        end
+
+        class << self
+          # This monkey patch isn't necessary after 8.1 removed the need for a connection.
+          # For details see https://github.com/rails/rails/pull/54348
+          def needs_patch?
+            Gem::Requirement.new("~> 8.1.0").satisfied_by?(Gem::Version.new(Rails::VERSION::STRING))
+          end
+
+          def apply_patch
+            ActiveRecord::Base.prepend(self) if needs_patch?
           end
         end
       end

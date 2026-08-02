@@ -35,8 +35,7 @@ class NoteCheerioJobTest < ActiveJob::TestCase
 
     e = assert_raises(ActiveJob::DeserializationError) { perform_enqueued_jobs }
 
-    # this will be a RecordNotFound if the GlobalID locator is not installed correctly
-    assert_kind_of(ActiveRecord::Tenanted::WrongTenantError, e.cause)
+    assert_global_id_context_error(e.cause, ActiveRecord::Tenanted::WrongTenantError)
   end
 
   test "global id locator catches untenanted context" do
@@ -51,8 +50,16 @@ class NoteCheerioJobTest < ActiveJob::TestCase
 
     e = assert_raises(ActiveJob::DeserializationError) { perform_enqueued_jobs }
 
-    # this will be a RecordNotFound if the GlobalID locator is not installed correctly
-    # this will be a WrongTenantError if the active job test helper isn't installed correctly
-    assert_kind_of(ActiveRecord::Tenanted::NoTenantError, e.cause)
+    assert_global_id_context_error(e.cause, ActiveRecord::Tenanted::NoTenantError)
   end
+
+  private
+    def assert_global_id_context_error(error, expected_error)
+      if defined?(GlobalID::Locator::RecordUnavailable)
+        assert_kind_of(GlobalID::Locator::RecordUnavailable, error)
+        assert_kind_of(expected_error, error.cause)
+      else
+        assert_kind_of(expected_error, error)
+      end
+    end
 end

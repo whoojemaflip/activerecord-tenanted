@@ -10,9 +10,17 @@ module ActiveRecord
       end
 
       class Locator
+        def model_class(gid)
+          gid.model_name.constantize
+        end
+
         def locate(gid, options = {})
           ensure_tenant_context_safety(gid)
           gid.model_class.find(gid.model_id)
+        end
+
+        def locate_many(gids, options = {})
+          gids.filter_map { |gid| locate(gid, options) }
         end
 
         private

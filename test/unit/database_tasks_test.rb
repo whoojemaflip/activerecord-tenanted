@@ -3,6 +3,29 @@
 require "test_helper"
 
 describe ActiveRecord::Tenanted::DatabaseTasks do
+  describe ".purge" do
+    with_scenario(:primary_db, :primary_record) do
+      test "purges only the concrete SQLite database and restores the original connection" do
+        target = base_config.new_tenant_config("target")
+        other = base_config.new_tenant_config("other")
+        [ target, other ].each do |config|
+          config.config_adapter.create_database
+          SQLite3::Database.open(config.database) { |db| db.execute("CREATE TABLE marker (id integer)") }
+        end
+
+        original = ActiveRecord::Base.connection_db_config
+        ActiveRecord::Tasks::DatabaseTasks.purge(target)
+        assert_equal(original, ActiveRecord::Base.connection_db_config)
+        [ target, other ].each do |config|
+          SQLite3::Database.open(config.database) do |db|
+            expected = config == target ? 0 : 1
+            assert_equal(expected, db.get_first_value("SELECT count(*) FROM sqlite_master WHERE name = 'marker'"))
+          end
+        end
+      end
+    end
+  end
+
   describe ".migrate_tenant" do
     for_each_scenario do
       setup do

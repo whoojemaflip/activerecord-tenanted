@@ -9,17 +9,21 @@ module ActiveRecord
         params && params[:tenant]
       end
 
-      class Locator
-        def model_class(gid)
-          gid.model_name.constantize
-        end
-
+      class Locator < ::GlobalID::Locator::UnscopedLocator
         def locate(gid, options = {})
           ensure_tenant_context_safety(gid)
-          gid.model_class.find(gid.model_id)
+          super
         end
 
         def locate_many(gids, options = {})
+          # GlobalID.fetch asks for missing records to be omitted so it can
+          # distinguish a deleted record from a failed or cross-tenant lookup.
+          if options[:ignore_missing]
+            gids.each { |gid| ensure_tenant_context_safety(gid) }
+            return super
+          end
+
+          # Keep per-record lookup and ordering through our tenant-aware locator.
           gids.filter_map { |gid| locate(gid, options) }
         end
 

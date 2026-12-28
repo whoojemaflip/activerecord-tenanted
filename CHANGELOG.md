@@ -1,5 +1,52 @@
 # `activerecord-tenanted` Changelog
 
+## next / unreleased
+
+## v0.9.0 / 2026-10-19
+
+### Security
+
+- Tenant names are now validated against an allowlist, closing a path traversal. A name like `..` or, under a URI database template, `%2e%2e`, resolved to a database path outside the per-tenant directory, so an application that passed an untrusted string to `create_tenant` or `destroy_tenant` created, migrated, or deleted a database there. See https://github.com/basecamp/activerecord-tenanted/security/advisories/GHSA-598c-gg29-6wvh for more information. @flavorjones
+
+### Breaking change: tenant names
+
+A tenant name may now contain only the RFC 3986 unreserved characters, which are letters, digits, `-`, `.`, `_`, and `~`, and may not begin with a dot or a tilde. `create_tenant`, `destroy_tenant`, `with_tenant`, and `current_tenant=` raise `BadTenantNameError` for any other name, so a name is checked as the tenant context is set and not only when a database path is built. The Active Storage disk service checks the name again, because Rails' own `connected_to` can set the context without passing through this gem. `tenant_exist?` returns `false` for such a name instead of raising, so a request that resolves to an invalid tenant is a 404 as it was before.
+
+An existing database whose directory name is no longer valid is skipped by `tenants` and `with_each_tenant`, and a warning is logged naming the file. Rename those directories before upgrading. @flavorjones
+
+### Fixed
+
+- Association reads no longer raise `ArgumentError` on Rails edge, which since [rails/rails#59120](https://github.com/rails/rails/pull/59120) passes an argument to `Association#scope`. @flavorjones
+
+
+## v0.8.0 / 2026-08-04
+
+### Breaking change: serialized payloads carry the tenant
+
+A tenanted record now writes its tenant into the payload produced by `Marshal`, JSON, YAML, and MessagePack, so that it keeps its tenant identity when it is loaded in another tenant context or in none. This fixes a hang in parallel test suites, where a worker died reporting an exception that carried a record with a loaded association. See [#243](https://github.com/basecamp/activerecord-tenanted/issues/243). @flavorjones
+
+The payload format changes, and the change is not backward compatible. An earlier version of this gem reading a payload written by this version raises `ActiveModel::UnknownAttributeError` for JSON, and gains a phantom `tenant` attribute for `Marshal` and MessagePack. Payloads written by an earlier version are still read correctly by this version, and keep the loading context as they did before.
+
+Discard persisted payloads before upgrading, including cache entries, enqueued jobs, and serialized columns. Expect the same incompatibility during a rolling deploy, while old and new code run at the same time.
+
+### Breaking change: record equality
+
+`==`, `eql?`, and `#hash` now take the tenant into account. Two records of the same class with the same id in different tenant databases were previously equal, and collided as `Hash` keys and in a `Set`. They are now distinct. Code that compares records across tenants, or that relies on `has_many` assignment treating them as interchangeable, will behave differently. @flavorjones
+
+### Fixed
+
+- `Tenanted::GlobalId::Locator` now inherits from `GlobalID::Locator::UnscopedLocator`, which is the locator Rails uses by default. Two behavior changes follow: GlobalID lookups no longer apply a model's `default_scope`, matching Rails; and `#locate_many` is now implemented, which Active Job on Rails edge requires to deserialize GlobalID arguments. `#locate_many` enforces the same tenant safety checks as `#locate`. @flavorjones
+- `Tenanted::GlobalId::Locator` no longer emits a deprecation warning from GlobalID 1.4.0 about the missing `model_class` method. @flavorjones
+- The tenant context check now runs when an association reads or writes the database, rather than when the `Association` object is created. A polymorphic association is checked against the class it points at, instead of being presumed tenanted. @flavorjones
+- `#reload`, `#destroy`, `#delete`, `#update_column`, `#update_columns`, `#touch`, `#increment!`, `#decrement!`, and `#valid?` check the tenant context before they touch the database. They previously operated on the current tenant's database whatever the record's tenant. @flavorjones
+- Assigning a `belongs_to` target that belongs to another tenant now raises `WrongTenantError` when the record is saved, rather than writing a foreign key that points into another tenant's database. @flavorjones
+- `UntenantedConnectionPool` implements `#clear_query_cache` as a no-op, having no query cache to clear. `ActiveRecord::Persistence#reload` calls it before it asks for a connection, so an untenanted `#reload` previously raised `NoMethodError` instead of `NoTenantError`. @flavorjones
+
+### Developer infrastructure
+
+- Added `msgpack` as a development dependency, so that the serialization tests can exercise a MessagePack round trip. @flavorjones
+
+
 ## v0.7.0 / 2026-06-08
 
 ### Security
